@@ -219,9 +219,9 @@
     const popup = global.document.getElementById('ballPopup');
     if (!popup) return;
 
-    popup.innerHTML = `<div class="ball-popup-card letter-${escapeHtml(letter)}">
-        <span class="ball-popup-ball" aria-hidden="true">${escapeHtml(letter)}</span>
-        <span class="ball-popup-call">${escapeHtml(letter)}-${escapeHtml(number)}</span>
+    popup.innerHTML = `<div class="ball-popup-card letter-${escapeHtml(letter)}" aria-label="${escapeHtml(letter)}-${escapeHtml(number)}">
+        <span class="ball-popup-letter" aria-hidden="true">${escapeHtml(letter)}</span>
+        <span class="ball-popup-number" aria-hidden="true">${escapeHtml(number)}</span>
       </div>`;
     popup.hidden = false;
     popup.classList.remove('is-visible');
