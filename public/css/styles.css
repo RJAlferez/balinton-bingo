@@ -704,13 +704,6 @@ button {
   font-size: 0.86rem;
 }
 
-.now-wait {
-  margin: 12px 0 0;
-  color: rgba(255, 253, 247, 0.64);
-  font-size: 0.8rem;
-  font-weight: 600;
-}
-
 .next-ball {
   margin-top: 16px;
 }

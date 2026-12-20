@@ -179,7 +179,6 @@
   function patternSectionHtml(pattern, letters, title, label) {
     return `<div class="panel-head">
         <h2>${escapeHtml(title)}</h2>
-        <span class="label">Session ${escapeHtml(state.game.id)}</span>
       </div>
       ${patternBoardHtml(pattern, { label })}
       <div class="pattern-legend">
@@ -200,7 +199,7 @@
 
     const nextBlock = game.pauseReason
       ? `<div class="pause-box"><strong>Paused</strong><span>${escapeHtml(game.pauseReason)}</span></div>`
-      : `<p class="now-wait">${last ? 'Waiting for the host to roll the next ball.' : 'Waiting for the host to roll the first ball.'}</p>`;
+      : '';
 
     const callMarkup = last
       ? `<p class="call">${last.letter}-${last.number}</p>`
@@ -212,8 +211,6 @@
       <div class="play-main">
         <section class="panel now-panel" aria-label="Latest ball">
           <div class="now-meta">
-            <span class="live-tag"><span class="live-dot" aria-hidden="true"></span>Live</span>
-            <span>Session ${escapeHtml(game.id)}</span>
             <span>${escapeHtml(pluralize(state.players.length, 'player'))}</span>
           </div>
           <div class="now-body">
@@ -237,7 +234,7 @@
       </div>
 
       <section class="panel pattern-panel" aria-label="Current pattern">
-        ${patternSectionHtml(game.pattern, game.letters, 'Current pattern', `Current pattern for session ${game.id}`)}
+        ${patternSectionHtml(game.pattern, game.letters, 'Current pattern', 'Current pattern')}
       </section>
     </div>`;
   }
@@ -247,7 +244,6 @@
     return `<div class="play-layout">
       <div class="play-main">
         <section class="panel ended-panel" aria-label="Game ended">
-          <p class="label">Session ${escapeHtml(game.id)} ended</p>
           <h1>Game over.</h1>
           <p class="muted">You're still in as ${escapeHtml(playerName)}. The next game will show up here.</p>
         </section>
@@ -262,7 +258,7 @@
       </div>
 
       <section class="panel pattern-panel" aria-label="Pattern played">
-        ${patternSectionHtml(game.pattern, game.letters, 'Pattern played', `Pattern played in session ${game.id}`)}
+        ${patternSectionHtml(game.pattern, game.letters, 'Pattern played', 'Pattern played')}
       </section>
     </div>`;
   }
