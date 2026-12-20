@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5efe2">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Balinton Bingo · Host</title>
+  <script src="/js/shared.js"></script>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body class="host-page">
+  <header class="site-head">
+    <span class="brand">
+      <span class="brand-ball" aria-hidden="true">B</span>
+      <span class="brand-name">Balinton <em>Bingo</em></span>
+    </span>
+    <div class="host-head-right">
+      <span class="host-tag">Host</span>
+      <button type="button" class="theme-toggle" data-theme-toggle aria-label="Switch to dark mode" title="Switch to dark mode">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" fill="currentColor"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="host-wrap">
+    <section id="statusBar" class="status-bar" aria-live="polite"></section>
+    <section id="playersBar" class="players-bar" aria-label="Players"></section>
+
+    <div class="host-grid">
+      <section class="panel setup-panel" aria-labelledby="setupTitle">
+        <div class="panel-head">
+          <h2 id="setupTitle">1. Pattern</h2>
+          <button type="button" id="clearBtn" class="btn btn-small btn-outline">Clear</button>
+        </div>
+        <p class="hint" id="builderHint"></p>
+        <div id="builderGrid"></div>
+        <div class="eligible-row">
+          <span class="label">Letters in play</span>
+          <div id="eligibleRow" class="letter-row"></div>
+        </div>
+      </section>
+
+      <div class="host-side">
+        <section class="panel" id="rollCard" aria-label="Roll mode"></section>
+        <section class="panel call-panel" id="actionCard" aria-label="Game controls"></section>
+      </div>
+
+      <section class="panel live-panel" id="liveCard" aria-label="Calls" hidden></section>
+    </div>
+  </main>
+
+  <div id="ballPopup" class="ball-popup" role="status" aria-live="polite" hidden></div>
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/admin.js"></script>
+</body>
+</html>

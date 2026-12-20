@@ -1,0 +1,19 @@
+{
+  "name": "balinton-bingo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Balinton Bingo: a local bingo game with a phone player view and a private host console.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "host": "node server.js --lan",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "socket.io": "^4.8.4"
+  }
+}
