@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('fs');
 const http = require('http');
 const os = require('os');
 const path = require('path');
@@ -27,6 +28,22 @@ function resolveAdminPath(raw) {
 
 const ADMIN_PATH = resolveAdminPath(process.env.ADMIN_PATH);
 const HOST_PAGE = path.join(__dirname, 'host', 'admin.html');
+const isDocker = (() => {
+  try {
+    return fs.existsSync('/.dockerenv');
+  } catch {
+    return false;
+  }
+})();
+
+function resolvePublicHost(raw) {
+  if (!raw) return '';
+  const trimmed = String(raw).trim();
+  if (!trimmed) return '';
+  return trimmed.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').replace(/\/+$/, '');
+}
+
+const PUBLIC_HOST = resolvePublicHost(process.env.PUBLIC_HOST);
 
 const app = express();
 const server = http.createServer(app);
@@ -156,16 +173,27 @@ server.listen(PORT, HOST, () => {
   console.log(`  Players:  http://localhost:${PORT}`);
   console.log(`  Host:     http://localhost:${PORT}${ADMIN_PATH}`);
   if (HOST === '0.0.0.0' || HOST === '::') {
-    const addresses = getLanAddresses();
-    if (addresses.length) {
-      console.log('  Phones on the same Wi-Fi can open:');
-      for (const address of addresses) {
-        console.log(`    http://${address}:${PORT}`);
-      }
+    if (PUBLIC_HOST) {
+      console.log('  Other devices on the same Wi-Fi can open:');
+      console.log(`    http://${PUBLIC_HOST}:${PORT}`);
+      console.log(`    http://${PUBLIC_HOST}:${PORT}${ADMIN_PATH}`);
+    } else if (isDocker) {
+      console.log('  Other devices: use this computer\'s Wi-Fi address, not the container address.');
+      console.log('  Find it with ipconfig (IPv4 Address), for example 192.168.1.20.');
+      console.log(`  Then open http://<that-address>:${PORT} on each device.`);
+      console.log('  To show the full links here, set PUBLIC_HOST=<that-address>.');
     } else {
-      console.log('  No network address was found. Check this computer\'s Wi-Fi connection.');
+      const addresses = getLanAddresses();
+      if (addresses.length) {
+        console.log('  Phones on the same Wi-Fi can open:');
+        for (const address of addresses) {
+          console.log(`    http://${address}:${PORT}`);
+        }
+      } else {
+        console.log('  No network address was found. Check this computer\'s Wi-Fi connection.');
+      }
+      console.log('  If phones cannot connect, allow Node.js through your firewall.');
     }
-    console.log('  If phones cannot connect, allow Node.js through your firewall.');
   }
   console.log('');
 });
