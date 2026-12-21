@@ -445,8 +445,9 @@ class BingoRoom {
   }
 
   clearHistory() {
-    if (!this.history.length) return;
+    if (!this.history.length && this.gameCount === 0) return;
     this.history = [];
+    this.gameCount = 0;
     this.emitChange();
   }
 
