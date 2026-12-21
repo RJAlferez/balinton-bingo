@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
 const os = require('os');
@@ -12,21 +13,7 @@ const requestedPort = Number(process.env.PORT);
 const PORT = Number.isInteger(requestedPort) && requestedPort > 0 ? requestedPort : 3000;
 const useLan = process.argv.includes('--lan');
 const HOST = useLan ? '0.0.0.0' : process.env.HOST || '127.0.0.1';
-const DEFAULT_ADMIN_PATH = '/host/balinton-7k4q9m2x';
 
-function resolveAdminPath(raw) {
-  if (!raw) return DEFAULT_ADMIN_PATH;
-  const trimmed = String(raw).trim();
-  if (!trimmed) return DEFAULT_ADMIN_PATH;
-  const adminPath = `/${trimmed.replace(/^\/+|\/+$/g, '')}`;
-  if (adminPath === '/' || /^\/(api|socket\.io|js|css|admin(?:\.html)?)(\/|$)/i.test(adminPath)) {
-    console.warn('ADMIN_PATH uses a reserved path. Using the default private host path.');
-    return DEFAULT_ADMIN_PATH;
-  }
-  return adminPath;
-}
-
-const ADMIN_PATH = resolveAdminPath(process.env.ADMIN_PATH);
 const HOST_PAGE = path.join(__dirname, 'host', 'admin.html');
 const isDocker = (() => {
   try {
@@ -35,6 +22,58 @@ const isDocker = (() => {
     return false;
   }
 })();
+
+const MIN_ADMIN_PATH_LENGTH = 12;
+
+function normalizeAdminPath(raw) {
+  return `/${String(raw).trim().replace(/^\/+|\/+$/g, '')}`;
+}
+
+function adminPathError(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return 'ADMIN_PATH is empty.';
+  const adminPath = normalizeAdminPath(trimmed);
+  if (adminPath === '/') return 'ADMIN_PATH must be a path, for example /host/my-secret-8k2m9x.';
+  if (
+    !/^\/[A-Za-z0-9._~/-]+$/.test(adminPath) ||
+    adminPath.includes('//') ||
+    adminPath.includes('..')
+  ) {
+    return 'ADMIN_PATH can only contain letters, numbers, and . _ ~ / - characters. Do not use // or ..';
+  }
+  if (/^\/(api|socket\.io|js|css|admin(?:\.html)?)(\/|$)/i.test(adminPath)) {
+    return 'ADMIN_PATH uses a reserved path. Choose a different private path.';
+  }
+  if (adminPath.length < MIN_ADMIN_PATH_LENGTH) {
+    return `ADMIN_PATH is too short. Use at least ${MIN_ADMIN_PATH_LENGTH} characters, for example /host/my-secret-8k2m9x.`;
+  }
+  return '';
+}
+
+function resolveAdminPath() {
+  const raw = process.env.ADMIN_PATH;
+  const isShared = isDocker || HOST === '0.0.0.0' || HOST === '::' || process.env.NODE_ENV === 'production';
+  if (raw && String(raw).trim()) {
+    const error = adminPathError(raw);
+    if (error) {
+      console.error(`Cannot start: ${error}`);
+      process.exit(1);
+    }
+    return normalizeAdminPath(raw);
+  }
+  if (isShared) {
+    console.error('Cannot start: ADMIN_PATH is required when the game runs in Docker or other devices can reach it.');
+    console.error('Set ADMIN_PATH to a private path of at least 12 characters, for example:');
+    console.error('  ADMIN_PATH=/host/my-secret-8k2m9x');
+    process.exit(1);
+  }
+  const generated = `/host/${crypto.randomBytes(8).toString('hex')}`;
+  console.log(`No ADMIN_PATH set. Created a private host path for this local run: ${generated}`);
+  console.log('It changes on each restart. Set ADMIN_PATH to keep a fixed path.');
+  return generated;
+}
+
+const ADMIN_PATH = resolveAdminPath();
 
 function resolvePublicHost(raw) {
   if (!raw) return '';

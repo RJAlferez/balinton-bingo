@@ -3,6 +3,8 @@ FROM node:22-alpine
 ENV NODE_ENV=production
 ENV HOST=0.0.0.0
 ENV PORT=3000
+# ADMIN_PATH is required at runtime, for example:
+#   docker run ... -e ADMIN_PATH=/host/my-secret-8k2m9x balinton-bingo
 
 WORKDIR /app
 
