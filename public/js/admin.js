@@ -17,6 +17,8 @@
   const els = {
     statusBar: document.getElementById('statusBar'),
     playersBar: document.getElementById('playersBar'),
+    joinLinkInput: document.getElementById('joinLinkInput'),
+    copyLinkBtn: document.getElementById('copyLinkBtn'),
     builderHint: document.getElementById('builderHint'),
     builderGrid: document.getElementById('builderGrid'),
     clearBtn: document.getElementById('clearBtn'),
@@ -407,6 +409,74 @@
     }
     sendAction({ action: 'set-roll-mode', mode: 'manual', letter });
   });
+
+  let joinLink = '';
+  let copyResetTimer = null;
+
+  function legacyCopy(text) {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.top = '-1000px';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    area.setSelectionRange(0, text.length);
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch (error) {
+      ok = false;
+    }
+    area.remove();
+    return ok;
+  }
+
+  async function copyJoinLink() {
+    if (!joinLink) return;
+    let copied = false;
+    if (navigator.clipboard && window.isSecureContext) {
+      try {
+        await navigator.clipboard.writeText(joinLink);
+        copied = true;
+      } catch (error) {
+        copied = false;
+      }
+    }
+    if (!copied) copied = legacyCopy(joinLink);
+
+    if (!copied) {
+      showToast('Could not copy. Select the link and copy it.', 'error');
+      return;
+    }
+    showToast('Player link copied.', 'success');
+    els.copyLinkBtn.textContent = 'Copied!';
+    clearTimeout(copyResetTimer);
+    copyResetTimer = setTimeout(() => {
+      els.copyLinkBtn.textContent = 'Copy link';
+    }, 1800);
+  }
+
+  async function loadJoinLink() {
+    try {
+      const response = await fetch('/api/join-link', { cache: 'no-store' });
+      if (!response.ok) throw new Error('Bad response');
+      const data = await response.json();
+      if (typeof data.url !== 'string' || !data.url) throw new Error('Missing link');
+      joinLink = data.url;
+      els.joinLinkInput.value = joinLink;
+      els.joinLinkInput.placeholder = '';
+      els.copyLinkBtn.disabled = false;
+    } catch (error) {
+      els.joinLinkInput.placeholder = 'Could not load the join link.';
+      els.copyLinkBtn.disabled = true;
+    }
+  }
+
+  els.copyLinkBtn.addEventListener('click', copyJoinLink);
+  els.joinLinkInput.addEventListener('focus', () => els.joinLinkInput.select());
+  loadJoinLink();
 
   els.actionCard.addEventListener('click', (event) => {
     const startButton = event.target.closest('#startBtn');

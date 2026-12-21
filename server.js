@@ -6,6 +6,7 @@ const http = require('http');
 const os = require('os');
 const path = require('path');
 const express = require('express');
+const QRCode = require('qrcode');
 const { Server } = require('socket.io');
 const { BingoRoom, GameError } = require('./src/game');
 
@@ -91,12 +92,34 @@ const room = new BingoRoom();
 const publicDir = path.join(__dirname, 'public');
 
 app.disable('x-powered-by');
+app.set('trust proxy', 1);
 app.use(express.static(publicDir));
 
 app.get(ADMIN_PATH, (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.set('X-Robots-Tag', 'noindex, nofollow');
   res.sendFile(HOST_PAGE);
+});
+
+app.get('/api/join-link', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ url: getJoinUrl(req) });
+});
+
+app.get('/api/join-qr.svg', async (req, res) => {
+  try {
+    const svg = await QRCode.toString(getJoinUrl(req), {
+      type: 'svg',
+      errorCorrectionLevel: 'M',
+      margin: 2,
+      color: { dark: '#17233b', light: '#ffffff' },
+    });
+    res.set('Cache-Control', 'no-store');
+    res.type('image/svg+xml').send(svg);
+  } catch (error) {
+    console.error(error);
+    res.status(500).type('text/plain').send('Could not create the QR code.');
+  }
 });
 
 app.get('/api/state', (req, res) => {
@@ -195,6 +218,21 @@ function getLanAddresses() {
     }
   }
   return addresses;
+}
+
+function getJoinUrl(req) {
+  const requestHost = req.get('host') || `localhost:${PORT}`;
+  if (PUBLIC_HOST) {
+    return `http://${PUBLIC_HOST}:${PORT}/`;
+  }
+  const hostname = requestHost.replace(/:\d+$/, '').toLowerCase();
+  const isLoopback =
+    hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]' || hostname === '::1';
+  if (isLoopback && !isDocker) {
+    const lan = getLanAddresses().find((address) => !address.startsWith('169.254.'));
+    if (lan) return `http://${lan}:${PORT}/`;
+  }
+  return `${req.protocol || 'http'}://${requestHost}/`;
 }
 
 server.on('error', (error) => {
