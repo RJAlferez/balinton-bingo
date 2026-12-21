@@ -874,19 +874,6 @@ button {
   background: var(--pattern-on-bg);
 }
 
-.tile.on::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: max(6px, 16%);
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: var(--pattern-on-mark);
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-}
-
 .tile-coord {
   position: absolute;
   right: 7px;
