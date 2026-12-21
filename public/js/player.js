@@ -7,11 +7,14 @@
     calledGridHtml,
     calledListHtml,
     escapeHtml,
+    historyBarHtml,
     letterTileCounts,
+    openHistoryPopup,
     patternBoardHtml,
     showBallPopup,
     showToast,
     waitingBallHtml,
+    winnerTitle,
   } = window.BingoUI;
 
   const STORAGE_KEY = 'balintonBingo.playerName';
@@ -280,8 +283,9 @@
 
   function renderBingoPopup() {
     if (!bingoPopup) return;
-    const call = joined && state && state.phase === 'playing' && state.game ? state.bingoCall : null;
-    const key = call ? `${call.name}|${call.at}` : '';
+    const calls =
+      joined && state && state.phase === 'playing' && state.game ? state.bingoCalls || [] : [];
+    const key = calls.map((call) => `${call.name}:${call.at}:${call.confirmed ? 1 : 0}`).join('|');
     if (key !== popupKey) {
       popupKey = key;
       popupMode = 'main';
@@ -289,38 +293,45 @@
       popupConfetti = key ? makeConfetti() : '';
     }
 
-    if (!call || popupDismissed) {
-      if (!call) bingoPopup.innerHTML = '';
+    if (!calls.length || popupDismissed) {
+      if (!calls.length) bingoPopup.innerHTML = '';
       bingoPopup.classList.remove('is-visible');
       bingoPopup.hidden = true;
       return;
     }
 
-    const mine = call.name === playerName;
-    const confirmedMine = mine && call.confirmed;
+    const mine = calls.find((call) => call.name === playerName) || null;
+    const confirmedMine = Boolean(mine && mine.confirmed);
+    const confirmedCalls = calls.filter((call) => call.confirmed);
     const game = state.game;
-    const callText = mine ? 'You called bingo' : `${escapeHtml(call.name)} called bingo`;
+    const topText = confirmedMine
+      ? 'You called bingo'
+      : confirmedCalls.length
+        ? `${confirmedCalls.map((call) => escapeHtml(call.name)).join(', ')} called bingo`
+        : 'Bingo call';
+    const nameLine = calls
+      .map((call) => (call.name === playerName ? 'You' : escapeHtml(call.name)))
+      .join(', ');
     const callButton = `<button type="button" class="btn btn-gold" data-bingo-action="call"${confirmedMine ? ' disabled' : ''}>${confirmedMine ? 'Bingo called' : 'Call Bingo'}</button>`;
 
     let cardHtml;
     let actionsHtml;
     if (popupMode === 'pattern') {
       cardHtml = `<div class="bingo-popup-head">
-          <p class="bingo-popup-top">${call.confirmed ? callText : 'Bingo call'}</p>
+          <p class="bingo-popup-top">${topText}</p>
           <h2 id="bingoPopupTitle" class="bingo-popup-title bingo-popup-title-sm">Called balls</h2>
         </div>
         <div class="bingo-popup-calls">${callsPanelHtml(game.rolls, { live: true })}</div>`;
       actionsHtml = `<button type="button" class="btn btn-outline" data-bingo-action="back">Back</button>${callButton}`;
     } else {
-      const topText = call.confirmed ? callText : 'Bingo call';
       let sub;
       if (confirmedMine) sub = 'Wait for the host to check your card.';
       else if (mine) sub = 'Tap Call Bingo to tell the host.';
-      else if (call.confirmed) sub = 'The host is checking the card.';
+      else if (confirmedCalls.length) sub = 'The host is checking the cards.';
       else sub = 'Tap Call Bingo if your card also has bingo.';
       cardHtml = `<p class="bingo-popup-top">${topText}</p>
         <h2 id="bingoPopupTitle" class="bingo-popup-title">BINGO!</h2>
-        <p class="bingo-popup-name">${mine ? 'You' : escapeHtml(call.name)}</p>
+        <p class="bingo-popup-name">${nameLine}</p>
         <p class="bingo-popup-sub">${sub}</p>`;
       actionsHtml = `<button type="button" class="btn btn-outline" data-bingo-action="view">View Pattern</button>${callButton}`;
     }
@@ -346,24 +357,7 @@
       return;
     }
     historyBar.hidden = false;
-    const items = history
-      .slice()
-      .reverse()
-      .map(
-        (entry) => `<div class="history-chip${entry.winner ? '' : ' is-empty'}" role="listitem">
-          <span class="history-no">Game ${entry.no}</span>
-          <strong class="history-winner">${entry.winner ? escapeHtml(entry.winner) : 'No winner'}</strong>
-          <span class="history-meta">${entry.rolls} ball${entry.rolls === 1 ? '' : 's'} called</span>
-        </div>`,
-      )
-      .join('');
-    historyBar.innerHTML = `<div class="history-box">
-        <div class="history-head">
-          <span class="label">Games played</span>
-          <span class="count">${history.length}</span>
-        </div>
-        <div class="history-track" role="list" tabindex="0" aria-label="Games played">${items}</div>
-      </div>`;
+    historyBar.innerHTML = historyBarHtml(history);
   }
 
   function renderLive() {
@@ -373,7 +367,7 @@
     const pauseHtml = game.pauseReason
       ? `<div class="pause-box"><strong>Paused</strong><span>${escapeHtml(game.pauseReason)}</span></div>`
       : '';
-    const myCall = state.bingoCall && state.bingoCall.name === playerName && state.bingoCall.confirmed;
+    const myCall = (state.bingoCalls || []).some((call) => call.name === playerName && call.confirmed);
 
     return `<div class="play-layout">
       <div class="play-main">
@@ -394,7 +388,7 @@
     return `<div class="play-layout">
       <div class="play-main">
         <section class="panel ended-panel" aria-label="Game ended">
-          <h1>${game.winner ? `${escapeHtml(game.winner)} wins!` : 'Game over.'}</h1>
+          <h1>${escapeHtml(winnerTitle(game.winners))}</h1>
           <p class="muted">You're still in as ${escapeHtml(playerName)}. The next game will show up here.</p>
         </section>
 
@@ -483,8 +477,21 @@
   stage.addEventListener('click', (event) => {
     const button = event.target.closest('#callBingoBtn');
     if (!button || button.disabled) return;
-    sendCallBingo(false);
+    const already = Boolean(
+      state && (state.bingoCalls || []).some((call) => call.name === playerName),
+    );
+    sendCallBingo(already);
   });
+
+  if (historyBar) {
+    historyBar.addEventListener('click', (event) => {
+      const card = event.target.closest('[data-history-no]');
+      if (!card || !state) return;
+      const no = Number(card.dataset.historyNo);
+      const entry = (state.history || []).find((item) => item.no === no);
+      if (entry) openHistoryPopup(entry);
+    });
+  }
 
   if (bingoPopup) {
     bingoPopup.addEventListener('click', (event) => {

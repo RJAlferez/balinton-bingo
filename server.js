@@ -132,7 +132,7 @@ function handleAdminAction(payload = {}) {
       room.rollNow();
       break;
     case 'end-game':
-      room.endGame(payload.winner);
+      room.endGame(payload.winners !== undefined ? payload.winners : payload.winner);
       break;
     case 'continue-game':
       room.continueGame();

@@ -258,20 +258,114 @@
     }, 3400);
   }
 
+  function winnerTitle(winners) {
+    const list = (winners || []).filter((name) => typeof name === 'string' && name.trim() !== '');
+    if (!list.length) return 'No winner';
+    if (list.length === 1) return `${list[0]} wins!`;
+    return `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]} win!`;
+  }
+
+  function historyBarHtml(history) {
+    const entries = Array.isArray(history) ? history : [];
+    if (!entries.length) return '';
+    const items = entries
+      .slice()
+      .reverse()
+      .map((entry) => {
+        const winners = Array.isArray(entry.winners) ? entry.winners : [];
+        const names = winners.length ? winners.map(escapeHtml).join(', ') : 'No winner';
+        return `<button type="button" class="history-chip${winners.length ? '' : ' is-empty'}" data-history-no="${escapeHtml(entry.no)}" aria-label="Game ${escapeHtml(entry.no)}: ${names}. Show pattern and winners">
+          <span class="history-no">Game ${escapeHtml(entry.no)}</span>
+          <strong class="history-winner">${names}</strong>
+          <span class="history-meta">${entry.rolls} ball${entry.rolls === 1 ? '' : 's'} called</span>
+        </button>`;
+      })
+      .join('');
+    return `<div class="history-box">
+        <div class="history-head">
+          <span class="label">Recent winners</span>
+          <span class="count">${entries.length}</span>
+        </div>
+        <div class="history-track" tabindex="0" aria-label="Recent winners">${items}</div>
+      </div>`;
+  }
+
+  let historyPopupBound = false;
+
+  function closeHistoryPopup() {
+    const popup = global.document.getElementById('historyPopup');
+    if (!popup) return;
+    popup.classList.remove('is-visible');
+    popup.hidden = true;
+  }
+
+  function openHistoryPopup(entry) {
+    if (!entry) return;
+    const doc = global.document;
+    let popup = doc.getElementById('historyPopup');
+    if (!popup) {
+      popup = doc.createElement('div');
+      popup.id = 'historyPopup';
+      popup.className = 'bingo-popup history-popup';
+      popup.setAttribute('role', 'dialog');
+      popup.setAttribute('aria-modal', 'true');
+      popup.setAttribute('aria-label', 'Game result');
+      popup.hidden = true;
+      doc.body.appendChild(popup);
+      popup.addEventListener('click', (event) => {
+        if (event.target === popup || event.target.closest('[data-history-close]')) closeHistoryPopup();
+      });
+    }
+    if (!historyPopupBound) {
+      historyPopupBound = true;
+      doc.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') closeHistoryPopup();
+      });
+    }
+
+    const winners = Array.isArray(entry.winners) ? entry.winners : [];
+    const names = winners.length ? winners.map(escapeHtml).join(', ') : 'No winner';
+    const pattern = Array.isArray(entry.pattern) ? entry.pattern : [];
+    popup.innerHTML = `<div class="bingo-popup-card history-popup-card" role="document">
+        <button type="button" class="bingo-popup-close" data-history-close aria-label="Close">×</button>
+        <p class="bingo-popup-top">Game ${escapeHtml(entry.no)}${entry.id ? ` · Session ${escapeHtml(entry.id)}` : ''}</p>
+        <h2 class="bingo-popup-title bingo-popup-title-sm history-popup-title">${escapeHtml(winnerTitle(winners))}</h2>
+        <div class="history-popup-body">
+          <div class="history-popup-pattern">${patternBoardHtml(pattern, { label: `Pattern for game ${entry.no}` })}</div>
+          <div class="history-popup-info">
+            <p class="label">Winner${winners.length === 1 ? '' : 's'}</p>
+            <strong class="history-popup-winner">${names}</strong>
+            <p class="history-popup-meta">${entry.rolls} ball${entry.rolls === 1 ? '' : 's'} called</p>
+          </div>
+        </div>
+        <div class="bingo-popup-actions history-popup-actions">
+          <button type="button" class="btn btn-outline btn-block" data-history-close>Close</button>
+        </div>
+      </div>`;
+    popup.hidden = false;
+    popup.classList.remove('is-visible');
+    void popup.offsetWidth;
+    popup.classList.add('is-visible');
+  }
+
   global.BingoUI = {
     LETTERS,
     ballHtml,
     calledGridHtml,
     calledListHtml,
+    closeHistoryPopup,
     countdownHtml,
     escapeHtml,
+    historyBarHtml,
     letterTileCounts,
+    openHistoryPopup,
     patternBoardHtml,
     pluralize,
     showBallPopup,
     showToast,
     updateCountdownDom,
     waitingBallHtml,
+    winnerTitle,
     currentTheme,
     setTheme,
     toggleTheme,

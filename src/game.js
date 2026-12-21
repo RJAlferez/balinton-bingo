@@ -12,6 +12,7 @@ const BALLS_PER_LETTER = 15;
 const TILE_COUNT = 25;
 const MAX_NAME_LENGTH = 24;
 const MAX_PLAYERS = 60;
+const MAX_WINNERS = 20;
 const SESSION_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 class GameError extends Error {
@@ -101,7 +102,7 @@ class BingoRoom {
     };
     this.players = [];
     this.game = null;
-    this.bingoCall = null;
+    this.bingoCalls = [];
     this.history = [];
     this.gameCount = 0;
   }
@@ -148,17 +149,19 @@ class BingoRoom {
             remainingByLetter: this.remainingByLetter(game),
             pauseReason: game.pauseReason,
             no: game.no,
-            winner: game.winner,
+            winners: [...game.winners],
           }
         : null,
-      bingoCall: this.bingoCall
-        ? {
-            name: this.bingoCall.name,
-            at: this.bingoCall.at,
-            confirmed: this.bingoCall.confirmed,
-          }
-        : null,
-      history: this.history.map((entry) => ({ ...entry })),
+      bingoCalls: this.bingoCalls.map((call) => ({
+        name: call.name,
+        at: call.at,
+        confirmed: call.confirmed,
+      })),
+      history: this.history.map((entry) => ({
+        ...entry,
+        winners: [...entry.winners],
+        pattern: [...entry.pattern],
+      })),
       draft: {
         pattern: [...this.draft.pattern],
         mode: this.draft.mode,
@@ -335,7 +338,7 @@ class BingoRoom {
     }
 
     this.gameCount += 1;
-    this.bingoCall = null;
+    this.bingoCalls = [];
     this.game = {
       id: makeSessionCode(this.random),
       no: this.gameCount,
@@ -344,7 +347,7 @@ class BingoRoom {
       rolls: [],
       startedAt: this.now(),
       endedAt: null,
-      winner: null,
+      winners: [],
       mode: this.draft.mode,
       chosenLetter,
       used: emptyUsed(),
@@ -408,57 +411,76 @@ class BingoRoom {
       throw new GameError('Join the game before calling bingo.');
     }
 
-    const current = this.bingoCall;
-    if (current && current.clientId === player.clientId) {
-      if (confirm && !current.confirmed) {
-        current.confirmed = true;
-        current.at = this.now();
+    const existing = this.bingoCalls.find((call) => call.clientId === player.clientId);
+    if (existing) {
+      existing.name = player.name;
+      if (confirm && !existing.confirmed) {
+        existing.confirmed = true;
+        existing.at = this.now();
         this.emitChange();
       }
-      return this.bingoCall;
+      return existing;
     }
 
-    this.bingoCall = {
+    const call = {
       name: player.name,
       clientId: player.clientId,
       at: this.now(),
       confirmed: Boolean(confirm),
     };
+    this.bingoCalls.push(call);
     this.emitChange();
-    return this.bingoCall;
+    return call;
   }
 
   continueGame() {
     if (!this.game || this.game.status !== 'playing') {
       throw new GameError('There is no game in play.');
     }
-    if (!this.bingoCall) {
+    if (!this.bingoCalls.length) {
       throw new GameError('There is no bingo call to continue from.');
     }
-    this.bingoCall = null;
+    this.bingoCalls = [];
     this.emitChange();
   }
 
-  endGame(winnerName) {
+  endGame(winnersInput) {
     if (!this.game || this.game.status !== 'playing') {
       throw new GameError('There is no game in play to end.');
     }
 
-    let winner = null;
-    if (winnerName !== undefined && winnerName !== null && String(winnerName).trim() !== '') {
-      winner = sanitizeName(winnerName);
+    let rawWinners = [];
+    if (Array.isArray(winnersInput)) rawWinners = winnersInput;
+    else if (typeof winnersInput === 'string' && winnersInput.trim() !== '') rawWinners = [winnersInput];
+    else if (winnersInput !== undefined && winnersInput !== null && typeof winnersInput !== 'string') {
+      throw new GameError('Pick winners from the players or type a name.');
+    }
+
+    const winners = [];
+    const seen = new Set();
+    for (const raw of rawWinners) {
+      if (typeof raw !== 'string' || raw.trim() === '') continue;
+      const name = sanitizeName(raw);
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      winners.push(name);
+    }
+    if (winners.length > MAX_WINNERS) {
+      throw new GameError(`Save ${MAX_WINNERS} winners or fewer for one game.`);
     }
 
     const game = this.game;
     game.status = 'ended';
     game.endedAt = this.now();
     game.pauseReason = null;
-    game.winner = winner;
-    this.bingoCall = null;
+    game.winners = winners;
+    this.bingoCalls = [];
     this.history.push({
       no: game.no,
       id: game.id,
-      winner,
+      winners: [...winners],
+      pattern: [...game.pattern],
       rolls: game.rolls.length,
       endedAt: game.endedAt,
     });
@@ -480,6 +502,7 @@ module.exports = {
   LETTERS,
   MAX_NAME_LENGTH,
   MAX_PLAYERS,
+  MAX_WINNERS,
   NUMBER_RANGES,
   TILE_COUNT,
   emptyPattern,

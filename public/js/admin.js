@@ -7,11 +7,14 @@
     calledGridHtml,
     calledListHtml,
     escapeHtml,
+    historyBarHtml,
     letterTileCounts,
+    openHistoryPopup,
     patternBoardHtml,
     showBallPopup,
     showToast,
     waitingBallHtml,
+    winnerTitle,
   } = window.BingoUI;
 
   const els = {
@@ -35,7 +38,10 @@
   let lastRollSeq = 0;
   let animateRollSeq = null;
   let winnerDraft = '';
-  let winnerDraftKey = '';
+  let winnerKey = '';
+  let winnerSelection = new Set();
+  let winnerKnownCallers = new Set();
+  let winnerExtras = [];
 
   function pluralLetters(count) {
     return `${count} letter${count === 1 ? '' : 's'}`;
@@ -104,15 +110,22 @@
     });
   }
 
+  function resetWinnerPicker() {
+    winnerDraft = '';
+    winnerKey = '';
+    winnerSelection = new Set();
+    winnerKnownCallers = new Set();
+    winnerExtras = [];
+  }
+
   function render() {
     if (!state) {
       els.statusBar.innerHTML =
         '<div class="status-left"><span class="state-mark" aria-hidden="true"></span><strong>Connecting…</strong></div>';
       return;
     }
-    if (!state.bingoCall) {
-      winnerDraft = '';
-      winnerDraftKey = '';
+    if (!state.bingoCalls || !state.bingoCalls.length) {
+      resetWinnerPicker();
     }
     const active = document.activeElement;
     const typingWinner = Boolean(active && active.id === 'winnerInput');
@@ -148,24 +161,7 @@
       return;
     }
     els.historyBar.hidden = false;
-    const items = history
-      .slice()
-      .reverse()
-      .map(
-        (entry) => `<div class="history-chip${entry.winner ? '' : ' is-empty'}" role="listitem">
-          <span class="history-no">Game ${entry.no}</span>
-          <strong class="history-winner">${entry.winner ? escapeHtml(entry.winner) : 'No winner'}</strong>
-          <span class="history-meta">${entry.rolls} ball${entry.rolls === 1 ? '' : 's'} called</span>
-        </div>`,
-      )
-      .join('');
-    els.historyBar.innerHTML = `<div class="history-box">
-        <div class="history-head">
-          <span class="label">Games played</span>
-          <span class="count">${history.length}</span>
-        </div>
-        <div class="history-track" role="list" tabindex="0" aria-label="Games played">${items}</div>
-      </div>`;
+    els.historyBar.innerHTML = historyBarHtml(history);
   }
 
   function renderStatus() {
@@ -202,13 +198,14 @@
       ];
     }
 
-    if (playing && state.bingoCall) {
+    const bingoCalls = playing && Array.isArray(state.bingoCalls) ? state.bingoCalls : [];
+    if (bingoCalls.length) {
       stats = [
         ...stats,
-        `<span class="bingo-stat"><b>${escapeHtml(state.bingoCall.name)}</b> called Bingo</span>`,
+        `<span class="bingo-stat"><b>${bingoCalls.map((call) => escapeHtml(call.name)).join(', ')}</b> called Bingo</span>`,
       ];
     }
-    els.statusBar.classList.toggle('is-bingo', Boolean(playing && state.bingoCall));
+    els.statusBar.classList.toggle('is-bingo', bingoCalls.length > 0);
 
     els.statusBar.innerHTML = `<div class="status-left">
         <span class="state-mark ${mark}" aria-hidden="true"></span>
@@ -275,11 +272,12 @@
     const usableLetters = letters.filter((letter) => !playing || remaining[letter] > 0);
 
     const randomSelected = mode === 'random';
-    const bingoBlocked = Boolean(playing && state.bingoCall);
+    const bingoCalls = playing && Array.isArray(state.bingoCalls) ? state.bingoCalls : [];
+    const bingoBlocked = bingoCalls.length > 0;
 
     let help;
     if (bingoBlocked) {
-      help = `Bingo called by ${state.bingoCall.name}. Check the card, then continue or end the game.`;
+      help = `Bingo called by ${bingoCalls.map((call) => call.name).join(', ')}. Check the cards, then continue or end the game.`;
     } else if (randomSelected) {
       if (playing) {
         help = usableLetters.length
@@ -334,26 +332,113 @@
       ${warn}`;
   }
 
-  function renderBingoCallCard(call) {
-    const key = `${call.name}|${call.at}`;
-    if (key !== winnerDraftKey) {
-      winnerDraftKey = key;
-      winnerDraft = call.name;
+  function addTypedWinner(rawName) {
+    const name = String(rawName || '').trim().replace(/\s+/g, ' ');
+    if (!name || name.length > 24) return false;
+    const key = name.toLowerCase();
+    if (state) {
+      const known =
+        winnerExtras.some((item) => item.toLowerCase() === key) ||
+        state.players.some((player) => player.name.toLowerCase() === key) ||
+        (state.bingoCalls || []).some((call) => call.name.toLowerCase() === key);
+      if (!known) winnerExtras.push(name);
     }
-    const names = state.players.map((player) => player.name);
-    if (call.name && !names.includes(call.name)) names.unshift(call.name);
+    winnerSelection.add(key);
+    return true;
+  }
+
+  function addWinnerFromInput() {
+    const input = document.getElementById('winnerInput');
+    const typed = String((input && input.value) || winnerDraft || '').trim();
+    if (!typed) {
+      showToast('Type a name to add.', 'error');
+      if (input) input.focus();
+      return;
+    }
+    if (typed.replace(/\s+/g, ' ').length > 24) {
+      showToast('Keep the name to 24 characters or fewer.', 'error');
+      if (input) input.focus();
+      return;
+    }
+    addTypedWinner(typed);
+    winnerDraft = '';
+    render();
+    const nextInput = document.getElementById('winnerInput');
+    if (nextInput) nextInput.focus();
+  }
+
+  function renderBingoCallCard(calls) {
+    if (winnerKey !== state.game.id) {
+      resetWinnerPicker();
+      winnerKey = state.game.id;
+    }
+    const callerKeys = new Set();
+    for (const call of calls) {
+      const key = call.name.toLowerCase();
+      callerKeys.add(key);
+      if (!winnerKnownCallers.has(key)) {
+        winnerKnownCallers.add(key);
+        winnerSelection.add(key);
+      }
+    }
+
+    const seen = new Set();
+    const candidates = [];
+    const names = [
+      ...calls.map((call) => call.name),
+      ...state.players.map((player) => player.name),
+      ...winnerExtras,
+    ];
+    for (const name of names) {
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      candidates.push(name);
+    }
+
+    const chips = candidates
+      .map((name) => {
+        const key = name.toLowerCase();
+        const selected = winnerSelection.has(key);
+        const isCaller = callerKeys.has(key);
+        const tag = isCaller ? '<span class="winner-tag">Called</span>' : '';
+        return `<button type="button" class="winner-chip${selected ? ' is-selected' : ''}" data-winner-name="${escapeHtml(name)}" aria-pressed="${selected}">${escapeHtml(name)}${tag}</button>`;
+      })
+      .join('');
+    const playerNames = state.players.map((player) => player.name);
+    const heading =
+      calls.length === 1
+        ? `${escapeHtml(calls[0].name)} called Bingo!`
+        : `${calls.length} players called Bingo!`;
+    const confirmed = calls.filter((call) => call.confirmed).length;
+    const confirmNote =
+      confirmed === calls.length
+        ? calls.length === 1
+          ? 'The player confirmed the call. '
+          : 'The players confirmed the call. '
+        : confirmed
+          ? 'Some players confirmed the call. '
+          : '';
+    const selectedCount = candidates.filter((name) => winnerSelection.has(name.toLowerCase())).length;
+    const endLabel = busy && busyAction === 'end-game'
+      ? 'Ending…'
+      : `End game & save winner${selectedCount === 1 ? '' : 's'}`;
 
     return `<p class="label">Bingo call</p>
-      <h2>${escapeHtml(call.name)} called Bingo!</h2>
-      <p class="call-copy">${call.confirmed ? 'The player confirmed the call. ' : ''}Check the card first. Then continue the game, or end it and pick the winner.</p>
-      <label class="winner-label" for="winnerInput">Winner name</label>
-      <input id="winnerInput" class="name-input winner-input" type="text" maxlength="24" autocomplete="off" list="winnerOptions" value="${escapeHtml(winnerDraft)}" placeholder="Type or pick a name">
-      <datalist id="winnerOptions">${names.map((name) => `<option value="${escapeHtml(name)}"></option>`).join('')}</datalist>
+      <h2>${heading}</h2>
+      <p class="call-copy">${confirmNote}Check the cards first. Then continue the game, or end it and pick the winners.</p>
+      <span class="winner-label">Winners</span>
+      <div class="winner-picker" role="group" aria-label="Pick winners">${chips}</div>
+      <div class="winner-add">
+        <input id="winnerInput" class="name-input winner-input" type="text" maxlength="24" autocomplete="off" list="winnerOptions" value="${escapeHtml(winnerDraft)}" placeholder="Or type a name" aria-label="Add another winner name">
+        <button type="button" class="btn btn-outline btn-small" id="addWinnerBtn"${busy ? ' disabled' : ''}>Add</button>
+      </div>
+      <datalist id="winnerOptions">${playerNames.map((name) => `<option value="${escapeHtml(name)}"></option>`).join('')}</datalist>
       <div class="call-actions">
-        <button type="button" class="btn btn-gold btn-block" id="endWinnerBtn"${busy ? ' disabled' : ''}>${busy && busyAction === 'end-game' ? 'Ending…' : 'End game & save winner'}</button>
+        <button type="button" class="btn btn-gold btn-block" id="endWinnerBtn"${busy ? ' disabled' : ''}>${endLabel}</button>
         <button type="button" class="btn btn-outline btn-block" id="continueBtn"${busy ? ' disabled' : ''}>${busy && busyAction === 'continue-game' ? 'Continuing…' : 'Continue game'}</button>
       </div>
-      <p class="footnote">Ending the game saves the winner to the history at the top of the page.</p>`;
+      <p class="footnote">Tap names to pick winners. Ending the game saves them to Recent winners at the top of the page.</p>`;
   }
 
   function renderActionCard() {
@@ -362,12 +447,12 @@
     const draft = state.draft;
     const starting = busy && busyAction === 'start-game';
     const ending = busy && busyAction === 'end-game';
-    const call = state.bingoCall;
+    const calls = Array.isArray(state.bingoCalls) ? state.bingoCalls : [];
 
     let html;
 
-    if (playing && game && call) {
-      html = renderBingoCallCard(call);
+    if (playing && game && calls.length) {
+      html = renderBingoCallCard(calls);
     } else if (playing && game) {
       const tiles = game.pattern.filter(Boolean).length;
       const facts = `<div class="facts">
@@ -502,11 +587,34 @@
     if (event.target && event.target.id === 'winnerInput') winnerDraft = event.target.value;
   });
 
+  els.actionCard.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && event.target && event.target.id === 'winnerInput') {
+      event.preventDefault();
+      if (!busy) addWinnerFromInput();
+    }
+  });
+
   els.actionCard.addEventListener('click', (event) => {
     const startButton = event.target.closest('#startBtn');
     if (startButton) {
       if (busy || startButton.disabled) return;
       sendAction({ action: 'start-game' });
+      return;
+    }
+    const winnerChip = event.target.closest('[data-winner-name]');
+    if (winnerChip) {
+      if (busy) return;
+      const key = String(winnerChip.dataset.winnerName || '').toLowerCase();
+      if (!key) return;
+      if (winnerSelection.has(key)) winnerSelection.delete(key);
+      else winnerSelection.add(key);
+      render();
+      return;
+    }
+    const addWinnerButton = event.target.closest('#addWinnerBtn');
+    if (addWinnerButton) {
+      if (busy) return;
+      addWinnerFromInput();
       return;
     }
     const continueButton = event.target.closest('#continueBtn');
@@ -519,14 +627,35 @@
     if (endWinnerButton) {
       if (busy || endWinnerButton.disabled) return;
       const input = document.getElementById('winnerInput');
-      const name = String((input && input.value) || '').trim();
-      if (!name) {
-        showToast('Type or pick a winner name first.', 'error');
-        if (input) input.focus();
+      const typed = String((input && input.value) || '').trim();
+      if (typed) {
+        if (typed.replace(/\s+/g, ' ').length > 24) {
+          showToast('Keep the name to 24 characters or fewer.', 'error');
+          if (input) input.focus();
+          return;
+        }
+        addTypedWinner(typed);
+      }
+      const calls = Array.isArray(state.bingoCalls) ? state.bingoCalls : [];
+      const seen = new Set();
+      const chosen = [];
+      const pool = [
+        ...calls.map((call) => call.name),
+        ...state.players.map((player) => player.name),
+        ...winnerExtras,
+      ];
+      for (const name of pool) {
+        const key = name.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (winnerSelection.has(key)) chosen.push(name);
+      }
+      if (!chosen.length) {
+        showToast('Pick at least one winner first.', 'error');
         return;
       }
-      winnerDraft = name;
-      sendAction({ action: 'end-game', winner: name });
+      winnerDraft = '';
+      sendAction({ action: 'end-game', winners: chosen });
       return;
     }
     const endButton = event.target.closest('#endBtn');
@@ -535,6 +664,16 @@
       sendAction({ action: 'end-game' });
     }
   });
+
+  if (els.historyBar) {
+    els.historyBar.addEventListener('click', (event) => {
+      const card = event.target.closest('[data-history-no]');
+      if (!card || !state) return;
+      const no = Number(card.dataset.historyNo);
+      const entry = (state.history || []).find((item) => item.no === no);
+      if (entry) openHistoryPopup(entry);
+    });
+  }
 
   socket.on('connect', () => {
     if (state) render();

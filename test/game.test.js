@@ -241,48 +241,59 @@ test('players join by name, reconnect by replacing their socket, and leave clean
   }
 });
 
-test('bingo calls wait for the host, can continue, and winners go to history', () => {
+test('many players can call bingo, winners can be several, and history keeps the pattern', () => {
   const room = new BingoRoom();
   try {
     fillPattern(room, BN_COLUMNS);
     room.addPlayer('socket-1', 'Maria');
     room.addPlayer('socket-2', 'Jon');
+    room.addPlayer('socket-3', 'Ana');
     room.startGame();
 
     assert.throws(() => room.callBingo('missing'), /join the game/i);
 
     room.callBingo('socket-1');
     let state = room.getState();
-    assert.equal(state.bingoCall.name, 'Maria');
-    assert.equal(state.bingoCall.confirmed, false);
+    assert.equal(state.bingoCalls.length, 1);
+    assert.equal(state.bingoCalls[0].name, 'Maria');
+    assert.equal(state.bingoCalls[0].confirmed, false);
 
     room.callBingo('socket-1', true);
-    assert.equal(room.getState().bingoCall.confirmed, true);
+    room.callBingo('socket-2', true);
+    state = room.getState();
+    assert.deepEqual(state.bingoCalls.map((call) => [call.name, call.confirmed]), [
+      ['Maria', true],
+      ['Jon', true],
+    ]);
 
-    room.endGame('Maria');
+    room.rollNow();
+    room.endGame(['Maria', 'Jon', 'maria', '  ', 'Guest']);
     state = room.getState();
     assert.equal(state.phase, 'ended');
-    assert.equal(state.game.winner, 'Maria');
-    assert.equal(state.bingoCall, null);
-    assert.deepEqual(state.history, [
-      { no: 1, id: state.game.id, winner: 'Maria', rolls: 0, endedAt: state.game.endedAt },
-    ]);
+    assert.deepEqual(state.game.winners, ['Maria', 'Jon', 'Guest']);
+    assert.deepEqual(state.bingoCalls, []);
+    assert.equal(state.history.length, 1);
+    assert.equal(state.history[0].no, 1);
+    assert.equal(state.history[0].id, state.game.id);
+    assert.deepEqual(state.history[0].winners, ['Maria', 'Jon', 'Guest']);
+    assert.deepEqual(state.history[0].pattern, BN_COLUMNS);
+    assert.equal(state.history[0].rolls, 1);
 
     room.startGame();
     assert.equal(room.getState().game.no, 2);
-    room.callBingo('socket-2', true);
-    assert.equal(room.getState().bingoCall.name, 'Jon');
+    assert.deepEqual(room.getState().bingoCalls, []);
+    room.callBingo('socket-3', true);
+    assert.deepEqual(room.getState().bingoCalls.map((call) => call.name), ['Ana']);
     room.continueGame();
-    assert.equal(room.getState().bingoCall, null);
+    assert.deepEqual(room.getState().bingoCalls, []);
     assert.equal(room.getState().phase, 'playing');
     assert.throws(() => room.continueGame(), /no bingo call/i);
 
-    room.rollNow();
     room.endGame();
     state = room.getState();
     assert.equal(state.history.length, 2);
-    assert.equal(state.history[1].winner, null);
-    assert.equal(state.history[1].rolls, 1);
+    assert.deepEqual(state.history[1].winners, []);
+    assert.equal(state.history[1].rolls, 0);
   } finally {
     room.dispose();
   }
