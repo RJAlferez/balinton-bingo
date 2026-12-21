@@ -48,10 +48,12 @@
         </button>
       </div>
     </header>
+    <section id="historyBar" class="history-bar" aria-label="Games played" hidden></section>
     <div id="stage" class="stage"></div>
   </section>
 
   <div id="ballPopup" class="ball-popup" role="status" aria-live="polite" hidden></div>
+  <div id="bingoPopup" class="bingo-popup" role="dialog" aria-modal="true" aria-label="Bingo call" hidden></div>
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
   <script src="/socket.io/socket.io.js"></script>

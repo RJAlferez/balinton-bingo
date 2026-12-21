@@ -4,13 +4,14 @@
   const {
     LETTERS,
     ballHtml,
+    calledGridHtml,
     calledListHtml,
     escapeHtml,
     letterTileCounts,
     patternBoardHtml,
-    pluralize,
     showBallPopup,
     showToast,
+    waitingBallHtml,
   } = window.BingoUI;
 
   const STORAGE_KEY = 'balintonBingo.playerName';
@@ -25,6 +26,8 @@
   const submitBtn = document.getElementById('joinBtn');
   const playerNameLabel = document.getElementById('playerNameLabel');
   const changeNameBtn = document.getElementById('changeNameBtn');
+  const historyBar = document.getElementById('historyBar');
+  const bingoPopup = document.getElementById('bingoPopup');
 
   const socket = io();
   let state = null;
@@ -35,6 +38,11 @@
   let seenGameId = null;
   let lastRollSeq = 0;
   let animateRollSeq = null;
+  let pendingRoll = null;
+  let popupKey = '';
+  let popupMode = 'main';
+  let popupDismissed = false;
+  let popupConfetti = '';
 
   function readStoredName() {
     try {
@@ -125,6 +133,10 @@
       loginError.textContent = '';
       playerNameLabel.textContent = playerName;
       showPlayerView();
+      if (pendingRoll && state && state.phase === 'playing' && state.game) {
+        presentRoll(pendingRoll);
+      }
+      pendingRoll = null;
       render();
     });
   }
@@ -149,18 +161,43 @@
     return null;
   }
 
+  function presentRoll(roll) {
+    animateRollSeq = roll.seq;
+    showBallPopup(roll.letter, roll.number);
+    setTimeout(() => {
+      if (animateRollSeq === roll.seq) animateRollSeq = null;
+    }, 700);
+  }
+
   function applyState(next) {
     state = next;
-    if (!joined) return;
     const roll = detectNewRoll(next);
-    if (roll) {
-      animateRollSeq = roll.seq;
-      showBallPopup(roll.letter, roll.number);
-      setTimeout(() => {
-        if (animateRollSeq === roll.seq) animateRollSeq = null;
-      }, 700);
+    if (!joined) {
+      if (roll) pendingRoll = roll;
+      else if (next.phase !== 'playing') pendingRoll = null;
+      renderBingoPopup();
+      return;
     }
+    if (roll) presentRoll(roll);
     render();
+  }
+
+  function sendCallBingo(confirm) {
+    if (!socket.connected) {
+      showToast('You are offline. Reconnecting…', 'error');
+      return;
+    }
+    socket.timeout(5000).emit('player:call-bingo', { confirm }, (error, response) => {
+      if (error) {
+        showToast('The server did not answer. Try again.', 'error');
+        return;
+      }
+      if (!response || !response.ok) {
+        showToast((response && response.error) || 'Could not call bingo.', 'error');
+        return;
+      }
+      if (response.state) applyState(response.state);
+    });
   }
 
   function letterChipsHtml(letters, pattern) {
@@ -187,55 +224,168 @@
       </div>`;
   }
 
+  function callsPanelHtml(rolls, options = {}) {
+    const live = Boolean(options.live);
+    const rolling = Boolean(options.rolling);
+    const last = rolls.length ? rolls[rolls.length - 1] : null;
+    const title = live ? 'Live calls' : 'Final calls';
+    const latestLabel = live ? 'Latest ball' : 'Last ball';
+    const emptyText = live ? 'No balls called yet.' : 'No balls were called.';
+
+    return `<section class="panel live-panel" aria-label="${title}">
+        <div class="panel-head">
+          <h2>${title}</h2>
+          <span class="count">${rolls.length}</span>
+        </div>
+        <div class="live-body">
+          <div class="live-last" aria-live="polite">
+            ${last ? ballHtml(last.letter, last.number, `ball-lg${rolling ? ' is-rolling' : ''}`) : waitingBallHtml('ball-lg')}
+            <div>
+              <p class="label">${latestLabel}</p>
+              <strong>${last ? `${last.letter}-${last.number}` : 'No balls called yet'}</strong>
+            </div>
+          </div>
+          ${options.pauseHtml || ''}
+          <div class="live-recent">
+            <p class="label live-recent-label">Latest calls</p>
+            <div class="called-list live-calls" aria-label="Latest called balls">${calledListHtml(rolls, emptyText)}</div>
+          </div>
+          ${calledGridHtml(rolls)}
+        </div>
+      </section>`;
+  }
+
+  function makeConfetti(count = 46) {
+    const colors = [
+      'var(--ball-b)',
+      'var(--ball-i)',
+      'var(--ball-n)',
+      'var(--ball-g)',
+      'var(--ball-o)',
+      'var(--gold)',
+    ];
+    let html = '<div class="confetti" aria-hidden="true">';
+    for (let i = 0; i < count; i += 1) {
+      const left = (Math.random() * 100).toFixed(1);
+      const delay = Math.round(Math.random() * 1200);
+      const time = 2400 + Math.round(Math.random() * 1800);
+      const drift = Math.round((Math.random() - 0.5) * 160);
+      const size = 6 + Math.round(Math.random() * 6);
+      const color = colors[i % colors.length];
+      const round = i % 3 === 0 ? ' is-round' : '';
+      html += `<i class="confetti-piece${round}" style="left:${left}%;--fall-delay:${delay}ms;--fall-time:${time}ms;--drift:${drift}px;--piece:${size}px;background:${color}"></i>`;
+    }
+    return `${html}</div>`;
+  }
+
+  function renderBingoPopup() {
+    if (!bingoPopup) return;
+    const call = joined && state && state.phase === 'playing' && state.game ? state.bingoCall : null;
+    const key = call ? `${call.name}|${call.at}` : '';
+    if (key !== popupKey) {
+      popupKey = key;
+      popupMode = 'main';
+      popupDismissed = false;
+      popupConfetti = key ? makeConfetti() : '';
+    }
+
+    if (!call || popupDismissed) {
+      if (!call) bingoPopup.innerHTML = '';
+      bingoPopup.classList.remove('is-visible');
+      bingoPopup.hidden = true;
+      return;
+    }
+
+    const mine = call.name === playerName;
+    const confirmedMine = mine && call.confirmed;
+    const game = state.game;
+    const callText = mine ? 'You called bingo' : `${escapeHtml(call.name)} called bingo`;
+    const callButton = `<button type="button" class="btn btn-gold" data-bingo-action="call"${confirmedMine ? ' disabled' : ''}>${confirmedMine ? 'Bingo called' : 'Call Bingo'}</button>`;
+
+    let cardHtml;
+    let actionsHtml;
+    if (popupMode === 'pattern') {
+      cardHtml = `<div class="bingo-popup-head">
+          <p class="bingo-popup-top">${call.confirmed ? callText : 'Bingo call'}</p>
+          <h2 id="bingoPopupTitle" class="bingo-popup-title bingo-popup-title-sm">Called balls</h2>
+        </div>
+        <div class="bingo-popup-calls">${callsPanelHtml(game.rolls, { live: true })}</div>`;
+      actionsHtml = `<button type="button" class="btn btn-outline" data-bingo-action="back">Back</button>${callButton}`;
+    } else {
+      const topText = call.confirmed ? callText : 'Bingo call';
+      let sub;
+      if (confirmedMine) sub = 'Wait for the host to check your card.';
+      else if (mine) sub = 'Tap Call Bingo to tell the host.';
+      else if (call.confirmed) sub = 'The host is checking the card.';
+      else sub = 'Tap Call Bingo if your card also has bingo.';
+      cardHtml = `<p class="bingo-popup-top">${topText}</p>
+        <h2 id="bingoPopupTitle" class="bingo-popup-title">BINGO!</h2>
+        <p class="bingo-popup-name">${mine ? 'You' : escapeHtml(call.name)}</p>
+        <p class="bingo-popup-sub">${sub}</p>`;
+      actionsHtml = `<button type="button" class="btn btn-outline" data-bingo-action="view">View Pattern</button>${callButton}`;
+    }
+
+    bingoPopup.innerHTML = `${popupConfetti}<div class="bingo-popup-card${popupMode === 'pattern' ? ' bingo-popup-wide' : ''}" role="document">
+        <button type="button" class="bingo-popup-close" data-bingo-action="close" aria-label="Close">×</button>
+        ${cardHtml}
+        <div class="bingo-popup-actions">${actionsHtml}</div>
+      </div>`;
+    bingoPopup.hidden = false;
+    if (!bingoPopup.classList.contains('is-visible')) {
+      void bingoPopup.offsetWidth;
+      bingoPopup.classList.add('is-visible');
+    }
+  }
+
+  function renderHistory() {
+    if (!historyBar) return;
+    const history = state && Array.isArray(state.history) ? state.history : [];
+    if (!history.length) {
+      historyBar.hidden = true;
+      historyBar.innerHTML = '';
+      return;
+    }
+    historyBar.hidden = false;
+    const items = history
+      .slice()
+      .reverse()
+      .map(
+        (entry) => `<div class="history-chip${entry.winner ? '' : ' is-empty'}" role="listitem">
+          <span class="history-no">Game ${entry.no}</span>
+          <strong class="history-winner">${entry.winner ? escapeHtml(entry.winner) : 'No winner'}</strong>
+          <span class="history-meta">${entry.rolls} ball${entry.rolls === 1 ? '' : 's'} called</span>
+        </div>`,
+      )
+      .join('');
+    historyBar.innerHTML = `<div class="history-box">
+        <div class="history-head">
+          <span class="label">Games played</span>
+          <span class="count">${history.length}</span>
+        </div>
+        <div class="history-track" role="list" tabindex="0" aria-label="Games played">${items}</div>
+      </div>`;
+  }
+
   function renderLive() {
     const game = state.game;
-    const rolls = game.rolls;
-    const last = rolls.length ? rolls[rolls.length - 1] : null;
-
+    const last = game.rolls.length ? game.rolls[game.rolls.length - 1] : null;
     const rolling = Boolean(last && last.seq === animateRollSeq);
-    const latestVisual = last
-      ? ballHtml(last.letter, last.number, `ball-xl${rolling ? ' is-rolling' : ''}`)
-      : '<div class="bingo-ball ball-waiting ball-xl" aria-hidden="true"><span class="ball-letter">?</span><span class="ball-number">••</span></div>';
-
-    const nextBlock = game.pauseReason
+    const pauseHtml = game.pauseReason
       ? `<div class="pause-box"><strong>Paused</strong><span>${escapeHtml(game.pauseReason)}</span></div>`
       : '';
-
-    const callMarkup = last
-      ? `<p class="call">${last.letter}-${last.number}</p>`
-      : '<p class="call call-text">Waiting for first ball</p>';
-
-    const subcopy = last ? `Ball ${rolls.length} of this game` : 'The host rolls each ball.';
+    const myCall = state.bingoCall && state.bingoCall.name === playerName && state.bingoCall.confirmed;
 
     return `<div class="play-layout">
       <div class="play-main">
-        <section class="panel now-panel" aria-label="Latest ball">
-          <div class="now-meta">
-            <span>${escapeHtml(pluralize(state.players.length, 'player'))}</span>
-          </div>
-          <div class="now-body">
-            ${latestVisual}
-            <div class="now-copy" aria-live="polite">
-              <p class="label">${last ? 'Latest ball' : 'Get ready'}</p>
-              ${callMarkup}
-              <p class="now-sub">${escapeHtml(subcopy)}</p>
-              ${nextBlock}
-            </div>
-          </div>
-        </section>
-
-        <section class="panel calls-panel" aria-label="Called balls">
-          <div class="panel-head">
-            <h2>Called balls</h2>
-            <span class="count">${rolls.length}</span>
-          </div>
-          <div class="called-list">${calledListHtml(rolls, 'No balls called yet.')}</div>
-        </section>
+        ${callsPanelHtml(game.rolls, { live: true, rolling, pauseHtml })}
       </div>
 
       <section class="panel pattern-panel" aria-label="Current pattern">
         ${patternSectionHtml(game.pattern, game.letters, 'Current pattern', 'Current pattern')}
       </section>
+    </div>
+    <div class="call-bingo-bar">
+      <button type="button" class="btn btn-gold btn-call-bingo" id="callBingoBtn"${myCall ? ' disabled' : ''}>${myCall ? 'Bingo called' : 'Call Bingo'}</button>
     </div>`;
   }
 
@@ -244,17 +394,11 @@
     return `<div class="play-layout">
       <div class="play-main">
         <section class="panel ended-panel" aria-label="Game ended">
-          <h1>Game over.</h1>
+          <h1>${game.winner ? `${escapeHtml(game.winner)} wins!` : 'Game over.'}</h1>
           <p class="muted">You're still in as ${escapeHtml(playerName)}. The next game will show up here.</p>
         </section>
 
-        <section class="panel calls-panel" aria-label="Called balls">
-          <div class="panel-head">
-            <h2>Called balls</h2>
-            <span class="count">${game.rolls.length}</span>
-          </div>
-          <div class="called-list">${calledListHtml(game.rolls, 'No balls were called.')}</div>
-        </section>
+        ${callsPanelHtml(game.rolls, { live: false })}
       </div>
 
       <section class="panel pattern-panel" aria-label="Pattern played">
@@ -286,6 +430,8 @@
     else body = renderWaiting();
 
     stage.innerHTML = body;
+    renderHistory();
+    renderBingoPopup();
   }
 
   function changeName() {
@@ -295,6 +441,16 @@
     seenGameId = null;
     lastRollSeq = 0;
     animateRollSeq = null;
+    pendingRoll = null;
+    popupKey = '';
+    popupMode = 'main';
+    popupDismissed = false;
+    popupConfetti = '';
+    renderBingoPopup();
+    if (historyBar) {
+      historyBar.hidden = true;
+      historyBar.innerHTML = '';
+    }
     storeName('');
     stage.innerHTML = '';
     playerNameLabel.textContent = '';
@@ -323,6 +479,44 @@
   });
 
   changeNameBtn.addEventListener('click', changeName);
+
+  stage.addEventListener('click', (event) => {
+    const button = event.target.closest('#callBingoBtn');
+    if (!button || button.disabled) return;
+    sendCallBingo(false);
+  });
+
+  if (bingoPopup) {
+    bingoPopup.addEventListener('click', (event) => {
+      if (event.target === bingoPopup) {
+        popupDismissed = true;
+        renderBingoPopup();
+        return;
+      }
+      const button = event.target.closest('[data-bingo-action]');
+      if (!button || button.disabled) return;
+      const action = button.dataset.bingoAction;
+      if (action === 'close') {
+        popupDismissed = true;
+        renderBingoPopup();
+      } else if (action === 'view') {
+        popupMode = 'pattern';
+        renderBingoPopup();
+      } else if (action === 'back') {
+        popupMode = 'main';
+        renderBingoPopup();
+      } else if (action === 'call') {
+        sendCallBingo(true);
+      }
+    });
+  }
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && bingoPopup && !bingoPopup.hidden) {
+      popupDismissed = true;
+      renderBingoPopup();
+    }
+  });
 
   socket.on('connect', () => {
     setJoinButton();

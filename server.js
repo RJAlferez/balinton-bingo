@@ -132,7 +132,10 @@ function handleAdminAction(payload = {}) {
       room.rollNow();
       break;
     case 'end-game':
-      room.endGame();
+      room.endGame(payload.winner);
+      break;
+    case 'continue-game':
+      room.continueGame();
       break;
     default:
       throw new GameError('Unknown host action.');
@@ -166,6 +169,19 @@ io.on('connection', (socket) => {
   socket.on('player:leave', (payload, ack) => {
     room.removePlayer(socket.id);
     reply(ack, { ok: true, state: room.getState() });
+  });
+
+  socket.on('player:call-bingo', (payload, ack) => {
+    try {
+      room.callBingo(socket.id, Boolean(payload && payload.confirm));
+      reply(ack, { ok: true, state: room.getState() });
+    } catch (error) {
+      if (!(error instanceof GameError)) console.error(error);
+      reply(ack, {
+        ok: false,
+        error: error instanceof GameError ? error.message : 'Could not call bingo.',
+      });
+    }
   });
 
   socket.on('admin:action', (payload, ack) => {

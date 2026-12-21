@@ -101,6 +101,9 @@ class BingoRoom {
     };
     this.players = [];
     this.game = null;
+    this.bingoCall = null;
+    this.history = [];
+    this.gameCount = 0;
   }
 
   emitChange() {
@@ -144,8 +147,18 @@ class BingoRoom {
             letters: patternLetters(game.pattern),
             remainingByLetter: this.remainingByLetter(game),
             pauseReason: game.pauseReason,
+            no: game.no,
+            winner: game.winner,
           }
         : null,
+      bingoCall: this.bingoCall
+        ? {
+            name: this.bingoCall.name,
+            at: this.bingoCall.at,
+            confirmed: this.bingoCall.confirmed,
+          }
+        : null,
+      history: this.history.map((entry) => ({ ...entry })),
       draft: {
         pattern: [...this.draft.pattern],
         mode: this.draft.mode,
@@ -321,13 +334,17 @@ class BingoRoom {
       }
     }
 
+    this.gameCount += 1;
+    this.bingoCall = null;
     this.game = {
       id: makeSessionCode(this.random),
+      no: this.gameCount,
       status: 'playing',
       pattern,
       rolls: [],
       startedAt: this.now(),
       endedAt: null,
+      winner: null,
       mode: this.draft.mode,
       chosenLetter,
       used: emptyUsed(),
@@ -381,15 +398,70 @@ class BingoRoom {
     return roll;
   }
 
-  endGame() {
+  callBingo(socketId, confirm = false) {
+    const game = this.game;
+    if (!game || game.status !== 'playing') {
+      throw new GameError('Bingo can only be called during a game.');
+    }
+    const player = this.players.find((candidate) => candidate.socketId === socketId);
+    if (!player) {
+      throw new GameError('Join the game before calling bingo.');
+    }
+
+    const current = this.bingoCall;
+    if (current && current.clientId === player.clientId) {
+      if (confirm && !current.confirmed) {
+        current.confirmed = true;
+        current.at = this.now();
+        this.emitChange();
+      }
+      return this.bingoCall;
+    }
+
+    this.bingoCall = {
+      name: player.name,
+      clientId: player.clientId,
+      at: this.now(),
+      confirmed: Boolean(confirm),
+    };
+    this.emitChange();
+    return this.bingoCall;
+  }
+
+  continueGame() {
+    if (!this.game || this.game.status !== 'playing') {
+      throw new GameError('There is no game in play.');
+    }
+    if (!this.bingoCall) {
+      throw new GameError('There is no bingo call to continue from.');
+    }
+    this.bingoCall = null;
+    this.emitChange();
+  }
+
+  endGame(winnerName) {
     if (!this.game || this.game.status !== 'playing') {
       throw new GameError('There is no game in play to end.');
+    }
+
+    let winner = null;
+    if (winnerName !== undefined && winnerName !== null && String(winnerName).trim() !== '') {
+      winner = sanitizeName(winnerName);
     }
 
     const game = this.game;
     game.status = 'ended';
     game.endedAt = this.now();
     game.pauseReason = null;
+    game.winner = winner;
+    this.bingoCall = null;
+    this.history.push({
+      no: game.no,
+      id: game.id,
+      winner,
+      rolls: game.rolls.length,
+      endedAt: game.endedAt,
+    });
 
     this.draft = {
       pattern: [...game.pattern],

@@ -240,3 +240,50 @@ test('players join by name, reconnect by replacing their socket, and leave clean
     room.dispose();
   }
 });
+
+test('bingo calls wait for the host, can continue, and winners go to history', () => {
+  const room = new BingoRoom();
+  try {
+    fillPattern(room, BN_COLUMNS);
+    room.addPlayer('socket-1', 'Maria');
+    room.addPlayer('socket-2', 'Jon');
+    room.startGame();
+
+    assert.throws(() => room.callBingo('missing'), /join the game/i);
+
+    room.callBingo('socket-1');
+    let state = room.getState();
+    assert.equal(state.bingoCall.name, 'Maria');
+    assert.equal(state.bingoCall.confirmed, false);
+
+    room.callBingo('socket-1', true);
+    assert.equal(room.getState().bingoCall.confirmed, true);
+
+    room.endGame('Maria');
+    state = room.getState();
+    assert.equal(state.phase, 'ended');
+    assert.equal(state.game.winner, 'Maria');
+    assert.equal(state.bingoCall, null);
+    assert.deepEqual(state.history, [
+      { no: 1, id: state.game.id, winner: 'Maria', rolls: 0, endedAt: state.game.endedAt },
+    ]);
+
+    room.startGame();
+    assert.equal(room.getState().game.no, 2);
+    room.callBingo('socket-2', true);
+    assert.equal(room.getState().bingoCall.name, 'Jon');
+    room.continueGame();
+    assert.equal(room.getState().bingoCall, null);
+    assert.equal(room.getState().phase, 'playing');
+    assert.throws(() => room.continueGame(), /no bingo call/i);
+
+    room.rollNow();
+    room.endGame();
+    state = room.getState();
+    assert.equal(state.history.length, 2);
+    assert.equal(state.history[1].winner, null);
+    assert.equal(state.history[1].rolls, 1);
+  } finally {
+    room.dispose();
+  }
+});
