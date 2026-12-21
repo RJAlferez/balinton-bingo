@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: balinton-bingo
+    runtime: node
+    region: singapore
+    plan: free
+    branch: main
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/state
+    autoDeployTrigger: commit
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: ADMIN_PATH
+        sync: false
