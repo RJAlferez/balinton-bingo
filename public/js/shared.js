@@ -258,6 +258,71 @@
     }, 3400);
   }
 
+  let audioContext = null;
+
+  function getAudioContext() {
+    const Ctor = global.AudioContext || global.webkitAudioContext;
+    if (!Ctor) return null;
+    if (!audioContext) {
+      try {
+        audioContext = new Ctor();
+      } catch (error) {
+        return null;
+      }
+    }
+    return audioContext;
+  }
+
+  function unlockAudio() {
+    const ctx = getAudioContext();
+    if (ctx && ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+  }
+
+  ['pointerdown', 'keydown', 'touchstart'].forEach((type) => {
+    global.document.addEventListener(type, unlockAudio, { capture: true, passive: true });
+  });
+
+  function tone(ctx, options) {
+    const start = ctx.currentTime + (options.delay || 0);
+    const attack = options.attack || 0.008;
+    const end = start + options.duration;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = options.type || 'sine';
+    osc.frequency.setValueAtTime(options.freq, start);
+    if (options.endFreq && options.endFreq !== options.freq) {
+      osc.frequency.exponentialRampToValueAtTime(options.endFreq, end);
+    }
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(options.gain || 0.18, start + attack);
+    gain.gain.exponentialRampToValueAtTime(0.0001, end);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(start);
+    osc.stop(end + 0.02);
+  }
+
+  function playRollSound() {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    tone(ctx, { type: 'triangle', freq: 760, endFreq: 320, duration: 0.16, gain: 0.22 });
+    tone(ctx, { type: 'sine', freq: 520, endFreq: 240, duration: 0.12, gain: 0.12, delay: 0.11 });
+  }
+
+  function playBingoSound() {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((freq, index) => {
+      tone(ctx, { type: 'triangle', freq, duration: 0.32, gain: 0.2, delay: index * 0.09 });
+      tone(ctx, { type: 'sine', freq: freq * 2, duration: 0.22, gain: 0.06, delay: index * 0.09 });
+    });
+    tone(ctx, { type: 'sine', freq: 1046.5, endFreq: 1567.98, duration: 0.5, gain: 0.14, delay: 0.4 });
+  }
+
   function winnerTitle(winners) {
     const list = (winners || []).filter((name) => typeof name === 'string' && name.trim() !== '');
     if (!list.length) return 'No winner';
@@ -361,6 +426,8 @@
     letterTileCounts,
     openHistoryPopup,
     patternBoardHtml,
+    playBingoSound,
+    playRollSound,
     pluralize,
     showBallPopup,
     showToast,

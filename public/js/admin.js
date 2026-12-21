@@ -11,6 +11,8 @@
     letterTileCounts,
     openHistoryPopup,
     patternBoardHtml,
+    playBingoSound,
+    playRollSound,
     showBallPopup,
     showToast,
     waitingBallHtml,
@@ -35,6 +37,8 @@
   let busy = false;
   let busyAction = null;
   let seenGameId = null;
+  let seenBingoGameId = null;
+  let bingoCallerKey = '';
   let lastRollSeq = 0;
   let animateRollSeq = null;
   let winnerDraft = '';
@@ -67,11 +71,36 @@
     return null;
   }
 
+  function detectNewBingoCall(next) {
+    const game = next.game;
+    if (next.phase !== 'playing' || !game) {
+      seenBingoGameId = null;
+      bingoCallerKey = '';
+      return false;
+    }
+    const calls = Array.isArray(next.bingoCalls) ? next.bingoCalls : [];
+    const key = calls.map((call) => call.name).join('|');
+    if (seenBingoGameId !== game.id) {
+      seenBingoGameId = game.id;
+      bingoCallerKey = key;
+      return false;
+    }
+    if (key && key !== bingoCallerKey) {
+      bingoCallerKey = key;
+      return true;
+    }
+    bingoCallerKey = key;
+    return false;
+  }
+
   function applyState(next) {
     state = next;
     const roll = detectNewRoll(next);
+    const newBingo = detectNewBingoCall(next);
+    if (newBingo) playBingoSound();
     if (roll) {
       animateRollSeq = roll.seq;
+      playRollSound();
       showBallPopup(roll.letter, roll.number);
       setTimeout(() => {
         if (animateRollSeq === roll.seq) animateRollSeq = null;
