@@ -27,18 +27,6 @@
     <section id="statusBar" class="status-bar" aria-live="polite"></section>
     <section id="playersBar" class="players-bar" aria-label="Players"></section>
 
-    <section class="join-bar" aria-label="Invite players">
-      <img id="joinQr" class="join-qr" src="/api/join-qr.svg" alt="QR code for the player join link" width="124" height="124">
-      <div class="join-body">
-        <p class="label">Invite players</p>
-        <p class="join-hint">Players scan the QR code with their phone camera, or open the link to join.</p>
-        <div class="join-link-row">
-          <input id="joinLinkInput" class="join-link" type="text" readonly aria-label="Player join link" placeholder="Loading link…">
-          <button type="button" id="copyLinkBtn" class="btn btn-small btn-gold" disabled>Copy link</button>
-        </div>
-      </div>
-    </section>
-
     <div class="host-grid">
       <section class="panel setup-panel" aria-labelledby="setupTitle">
         <div class="panel-head">
