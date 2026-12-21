@@ -265,7 +265,7 @@
     return `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]} win!`;
   }
 
-  function historyBarHtml(history) {
+  function historyBarHtml(history, options = {}) {
     const entries = Array.isArray(history) ? history : [];
     if (!entries.length) return '';
     const items = entries
@@ -287,6 +287,7 @@
           <span class="count">${entries.length}</span>
         </div>
         <div class="history-track" tabindex="0" aria-label="Recent winners">${items}</div>
+        ${options.clearable ? '<button type="button" class="btn btn-small btn-outline history-clear" id="clearHistoryBtn" aria-label="Clear recent winners">Clear</button>' : ''}
       </div>`;
   }
 

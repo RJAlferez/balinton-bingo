@@ -14,7 +14,6 @@
     showBallPopup,
     showToast,
     waitingBallHtml,
-    winnerTitle,
   } = window.BingoUI;
 
   const STORAGE_KEY = 'balintonBingo.playerName';
@@ -383,24 +382,6 @@
     </div>`;
   }
 
-  function renderEnded() {
-    const game = state.game;
-    return `<div class="play-layout">
-      <div class="play-main">
-        <section class="panel ended-panel" aria-label="Game ended">
-          <h1>${escapeHtml(winnerTitle(game.winners))}</h1>
-          <p class="muted">You're still in as ${escapeHtml(playerName)}. The next game will show up here.</p>
-        </section>
-
-        ${callsPanelHtml(game.rolls, { live: false })}
-      </div>
-
-      <section class="panel pattern-panel" aria-label="Pattern played">
-        ${patternSectionHtml(game.pattern, game.letters, 'Pattern played', 'Pattern played')}
-      </section>
-    </div>`;
-  }
-
   function renderWaiting() {
     const balls = LETTERS.map(
       (letter) => `<span class="mini-ball ball-${letter}" aria-hidden="true">${letter}</span>`,
@@ -418,10 +399,7 @@
     if (!joined || !state) return;
     playerNameLabel.textContent = playerName;
 
-    let body;
-    if (state.phase === 'playing' && state.game) body = renderLive();
-    else if (state.phase === 'ended' && state.game) body = renderEnded();
-    else body = renderWaiting();
+    const body = state.phase === 'playing' && state.game ? renderLive() : renderWaiting();
 
     stage.innerHTML = body;
     renderHistory();

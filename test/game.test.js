@@ -294,6 +294,13 @@ test('many players can call bingo, winners can be several, and history keeps the
     assert.equal(state.history.length, 2);
     assert.deepEqual(state.history[1].winners, []);
     assert.equal(state.history[1].rolls, 0);
+
+    room.clearHistory();
+    state = room.getState();
+    assert.deepEqual(state.history, []);
+    assert.equal(state.phase, 'ended');
+    room.clearHistory();
+    assert.deepEqual(room.getState().history, []);
   } finally {
     room.dispose();
   }

@@ -444,6 +444,12 @@ class BingoRoom {
     this.emitChange();
   }
 
+  clearHistory() {
+    if (!this.history.length) return;
+    this.history = [];
+    this.emitChange();
+  }
+
   endGame(winnersInput) {
     if (!this.game || this.game.status !== 'playing') {
       throw new GameError('There is no game in play to end.');

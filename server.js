@@ -137,6 +137,9 @@ function handleAdminAction(payload = {}) {
     case 'continue-game':
       room.continueGame();
       break;
+    case 'clear-history':
+      room.clearHistory();
+      break;
     default:
       throw new GameError('Unknown host action.');
   }

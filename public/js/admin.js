@@ -161,7 +161,7 @@
       return;
     }
     els.historyBar.hidden = false;
-    els.historyBar.innerHTML = historyBarHtml(history);
+    els.historyBar.innerHTML = historyBarHtml(history, { clearable: true });
   }
 
   function renderStatus() {
@@ -667,6 +667,12 @@
 
   if (els.historyBar) {
     els.historyBar.addEventListener('click', (event) => {
+      const clearButton = event.target.closest('#clearHistoryBtn');
+      if (clearButton) {
+        if (busy) return;
+        sendAction({ action: 'clear-history' });
+        return;
+      }
       const card = event.target.closest('[data-history-no]');
       if (!card || !state) return;
       const no = Number(card.dataset.historyNo);

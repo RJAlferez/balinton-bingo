@@ -2081,6 +2081,10 @@ button {
   margin-top: 8px;
 }
 
+.history-clear {
+  flex-shrink: 0;
+}
+
 .winner-add .name-input {
   flex: 1;
   width: auto;
